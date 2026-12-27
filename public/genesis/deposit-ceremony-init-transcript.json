@@ -1,0 +1,44 @@
+{
+  "ceremony": {
+    "name": "Zero1 Deposit Ceremony",
+    "slug": "deposit-ceremony",
+    "targetContributions": 500,
+    "endDate": "2027-01-05T00:00:00Z",
+    "startedAt": 1798329600000,
+    "initializedAt": "2026-12-27T00:00:00.000Z",
+    "genesisChainHash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+    "provenance": {
+      "circuitRepository": "https://github.com/zero1develop/circuits",
+      "circuitCommit": "01ff00b60c3b1776fc742ffc6b071f23e94fbe63",
+      "circuitTag": "deposit-ceremony-release-BLS12-381",
+      "curve": "BLS12-381",
+      "ptauFile": "bls12381_powers_17.ptau",
+      "ptauSha256": "3612a8af7a073d97c4665b08ec783da547edb8578128ca6efc42de288b2616f6",
+      "beaconTime": "2027-01-05T12:00:00Z",
+      "beaconSlot": 16027199
+    }
+  },
+  "circuits": [
+    {
+      "circuitId": "deposit_label",
+      "label": "Deposit Label",
+      "genesisZkeyHash": "0x29665c9be48796d70f88095b2d340f36c949ccd3eca7f7fb28af7206eccbd49f",
+      "csHash": "0xe835478f13d3a6b9ad3c1679bcb2de9ad761ac0d02b05f5117761245aed1c4a0425af666cb3c74e21219284d3199fe8e72d743fc30cd37be9ec733813391fcd4",
+      "genesisZkeySize": 1208296,
+      "genesisZkeyUrl": "https://pub-2e048bb4eba540dfa00f26d19a316502.r2.dev/deposit-ceremony/v1/zkeys/deposit_label/genesis.zkey",
+      "genesisZkeyPath": "deposit-ceremony/v1/zkeys/deposit_label/genesis.zkey",
+      "localZkeyPath": "public/genesis/deposit_label.genesis.zkey",
+      "r1csPath": "circuits/deposit_label.r1cs",
+      "ptauPath": "circuits/bls12381_powers_17.ptau"
+    }
+  ],
+  "storage": {
+    "manifestPath": "deposit-ceremony:v1:manifest",
+    "circuitStatePrefix": "deposit-ceremony:v1:circuits",
+    "receiptsPath": "deposit-ceremony:v1:receipts",
+    "participantContributionsPrefix": "deposit-ceremony:v1:contributions:participants",
+    "participantsIndexPath": "deposit-ceremony:v1:contributions:participants:index",
+    "zkeyPrefix": "deposit-ceremony/v1/zkeys",
+    "pendingZkeyPrefix": "deposit-ceremony/v1/contributions"
+  }
+}
