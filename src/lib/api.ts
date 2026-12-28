@@ -345,7 +345,22 @@ export async function uploadZkey(options: {
     if (controller.signal.aborted && !options.signal?.aborted) {
       throw new Error("Upload stalled with no progress. Please retry.");
     }
-    throw error;
+    if (options.signal?.aborted) throw error;
+
+    // Some mobile browsers fail a cross-origin R2 PUT even when its CORS
+    // preflight succeeds. Fall back to our same-origin, size-bounded API route;
+    // the server stores the exact same pending artifact in the ceremony's R2
+    // namespace, after repeating the participant/queue authorization checks.
+    const fallback = await apiFetch<{ objectUrl: string }>(
+      `/api/ceremony/circuits/${options.circuitId}/upload`,
+      {
+        method: "PUT",
+        headers: { "Content-Type": "application/octet-stream" },
+        body: new Blob([options.payload as BlobPart]),
+        signal: options.signal,
+      },
+    );
+    return fallback.objectUrl;
   } finally {
     clearTimeout(stallTimer);
     // Drop the caller-signal listener. With { once: true } it self-removes only
