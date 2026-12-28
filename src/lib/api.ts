@@ -282,7 +282,10 @@ async function uploadZkeyViaProxy(options: {
     {
       method: "PUT",
       headers: { "Content-Type": "application/octet-stream" },
-      body: new Blob([options.payload as BlobPart]),
+      // Passing the view directly avoids allocating a second full zkey copy in
+      // WebKit, where the contribution WASM has already consumed substantial
+      // memory by the time upload starts.
+      body: options.payload as unknown as BodyInit,
       signal: options.signal,
     },
   );
@@ -294,18 +297,29 @@ export async function uploadZkey(options: {
   payload: Uint8Array;
   signal?: AbortSignal;
 }): Promise<string> {
-  // WebKit on iOS can reject cross-origin PUTs to R2 even after a successful
-  // CORS preflight. Use the bounded same-origin route immediately on Apple
-  // mobile devices instead of making the participant wait through two doomed
-  // direct attempts first.
-  if (isAppleMobileBrowser()) {
-    return await uploadZkeyViaProxy(options);
-  }
-
   const signed = await apiFetch<{ uploadUrl: string; objectUrl: string }>(
     `/api/ceremony/circuits/${options.circuitId}/upload`,
     { method: "POST", signal: options.signal },
   );
+
+  // iOS WebKit has shown two distinct failure modes here: XMLHttpRequest can
+  // reject a valid cross-origin R2 PUT, while proxying a Blob can fail under
+  // memory pressure after the WASM contribution. Native fetch with the existing
+  // Uint8Array avoids both; the same-origin proxy remains the fallback.
+  if (isAppleMobileBrowser()) {
+    try {
+      const response = await fetch(signed.uploadUrl, {
+        method: "PUT",
+        headers: { "Content-Type": "application/octet-stream" },
+        body: options.payload as unknown as BodyInit,
+        signal: options.signal,
+      });
+      if (response.ok) return signed.objectUrl;
+    } catch (error) {
+      if (options.signal?.aborted) throw error;
+    }
+    return await uploadZkeyViaProxy(options);
+  }
 
   // One controller drives the upload: it fires on the caller's cancel OR on the
   // stall timeout. Forwarding the caller's signal (instead of AbortSignal.any)
