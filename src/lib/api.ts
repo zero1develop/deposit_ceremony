@@ -264,11 +264,44 @@ function waitForUploadRetry(signal?: AbortSignal): Promise<void> {
   });
 }
 
+function isAppleMobileBrowser(): boolean {
+  if (typeof navigator === "undefined") return false;
+  return (
+    /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)
+  );
+}
+
+async function uploadZkeyViaProxy(options: {
+  circuitId: string;
+  payload: Uint8Array;
+  signal?: AbortSignal;
+}): Promise<string> {
+  const result = await apiFetch<{ objectUrl: string }>(
+    `/api/ceremony/circuits/${options.circuitId}/upload`,
+    {
+      method: "PUT",
+      headers: { "Content-Type": "application/octet-stream" },
+      body: new Blob([options.payload as BlobPart]),
+      signal: options.signal,
+    },
+  );
+  return result.objectUrl;
+}
+
 export async function uploadZkey(options: {
   circuitId: string;
   payload: Uint8Array;
   signal?: AbortSignal;
 }): Promise<string> {
+  // WebKit on iOS can reject cross-origin PUTs to R2 even after a successful
+  // CORS preflight. Use the bounded same-origin route immediately on Apple
+  // mobile devices instead of making the participant wait through two doomed
+  // direct attempts first.
+  if (isAppleMobileBrowser()) {
+    return await uploadZkeyViaProxy(options);
+  }
+
   const signed = await apiFetch<{ uploadUrl: string; objectUrl: string }>(
     `/api/ceremony/circuits/${options.circuitId}/upload`,
     { method: "POST", signal: options.signal },
@@ -351,16 +384,7 @@ export async function uploadZkey(options: {
     // preflight succeeds. Fall back to our same-origin, size-bounded API route;
     // the server stores the exact same pending artifact in the ceremony's R2
     // namespace, after repeating the participant/queue authorization checks.
-    const fallback = await apiFetch<{ objectUrl: string }>(
-      `/api/ceremony/circuits/${options.circuitId}/upload`,
-      {
-        method: "PUT",
-        headers: { "Content-Type": "application/octet-stream" },
-        body: new Blob([options.payload as BlobPart]),
-        signal: options.signal,
-      },
-    );
-    return fallback.objectUrl;
+    return await uploadZkeyViaProxy(options);
   } finally {
     clearTimeout(stallTimer);
     // Drop the caller-signal listener. With { once: true } it self-removes only
