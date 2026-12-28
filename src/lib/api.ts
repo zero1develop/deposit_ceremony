@@ -242,6 +242,27 @@ export async function getZkeyInfo(
 // total cap, so a legitimately slow large upload is fine; only a true stall
 // trips it.
 const UPLOAD_STALL_TIMEOUT_MS = 60_000;
+const UPLOAD_MAX_ATTEMPTS = 2;
+const UPLOAD_RETRY_DELAY_MS = 1_000;
+
+function waitForUploadRetry(signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new DOMException("Upload aborted", "AbortError"));
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, UPLOAD_RETRY_DELAY_MS);
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(new DOMException("Upload aborted", "AbortError"));
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
 
 export async function uploadZkey(options: {
   circuitId: string;
@@ -273,23 +294,48 @@ export async function uploadZkey(options: {
   };
 
   try {
-    armStallTimer();
-    await new Promise<void>((resolve, reject) => {
-      const xhr = new XMLHttpRequest();
-      const abortUpload = () => xhr.abort();
-      controller.signal.addEventListener("abort", abortUpload, { once: true });
-      xhr.open("PUT", signed.uploadUrl);
-      xhr.setRequestHeader("Content-Type", "application/octet-stream");
-      xhr.upload.onprogress = armStallTimer;
-      xhr.onerror = () => reject(new Error("R2 upload failed."));
-      xhr.onabort = () => reject(new DOMException("Upload aborted", "AbortError"));
-      xhr.onload = () => {
-        controller.signal.removeEventListener("abort", abortUpload);
-        if (xhr.status >= 200 && xhr.status < 300) resolve();
-        else reject(new Error(`R2 upload failed with HTTP ${xhr.status}.`));
-      };
-      xhr.send(new Blob([options.payload as BlobPart]));
-    });
+    let lastError: unknown;
+    for (let attempt = 1; attempt <= UPLOAD_MAX_ATTEMPTS; attempt += 1) {
+      try {
+        armStallTimer();
+        await new Promise<void>((resolve, reject) => {
+          const xhr = new XMLHttpRequest();
+          const abortUpload = () => xhr.abort();
+          const cleanup = () => {
+            controller.signal.removeEventListener("abort", abortUpload);
+            xhr.upload.onprogress = null;
+          };
+          controller.signal.addEventListener("abort", abortUpload, { once: true });
+          xhr.open("PUT", signed.uploadUrl);
+          xhr.setRequestHeader("Content-Type", "application/octet-stream");
+          xhr.upload.onprogress = armStallTimer;
+          xhr.onerror = () => {
+            cleanup();
+            reject(new Error("R2 upload failed."));
+          };
+          xhr.onabort = () => {
+            cleanup();
+            reject(new DOMException("Upload aborted", "AbortError"));
+          };
+          xhr.onload = () => {
+            cleanup();
+            if (xhr.status >= 200 && xhr.status < 300) resolve();
+            else reject(new Error(`R2 upload failed with HTTP ${xhr.status}.`));
+          };
+          xhr.send(new Blob([options.payload as BlobPart]));
+        });
+        lastError = undefined;
+        break;
+      } catch (error) {
+        lastError = error;
+        if (controller.signal.aborted || attempt === UPLOAD_MAX_ATTEMPTS) {
+          throw error;
+        }
+        clearTimeout(stallTimer);
+        await waitForUploadRetry(controller.signal);
+      }
+    }
+    if (lastError) throw lastError;
     return signed.objectUrl;
   } catch (error) {
     // Distinguish a stall from a deliberate cancel. A cancel is the caller's
